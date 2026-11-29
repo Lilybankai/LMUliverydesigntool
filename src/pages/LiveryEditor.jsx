@@ -12,6 +12,7 @@ import { loadImageFile } from '@/lib/importImage';
 import TopBar from '@/components/livery/TopBar';
 import Toolbar from '@/components/livery/Toolbar';
 import LayerPanel from '@/components/livery/LayerPanel';
+import { applyColourToSlots } from '@/lib/layerColours';
 import PropertiesPanel from '@/components/livery/PropertiesPanel';
 import LiveryCanvas from '@/components/livery/LiveryCanvas';
 import ImageImport from '@/components/livery/ImageImport';
@@ -339,6 +340,13 @@ export default function LiveryEditor() {
       const anyUnlocked = prev.some(l => l.groupId === gid && !l.locked);
       return prev.map(l => l.groupId === gid ? { ...l, locked: anyUnlocked } : l);
     });
+  }, [setLayers]);
+
+  // Recolour from the Layers-panel palettes (a folder, or the whole design).
+  // `first` opens one undo step; the rest of a picker drag replaces it, so a
+  // whole drag undoes in one go.
+  const handleRecolour = useCallback((slots, rgb, first) => {
+    setLayers(prev => applyColourToSlots(prev, slots, rgb), { commit: first });
   }, [setLayers]);
 
   // Disband a group but keep its layers.
@@ -890,6 +898,7 @@ export default function LiveryEditor() {
               onToggleGroupLock={handleToggleGroupLock}
               onUngroup={handleUngroup}
               onDeleteGroup={handleDeleteGroup}
+              onRecolour={handleRecolour}
             />
             </div>
 
