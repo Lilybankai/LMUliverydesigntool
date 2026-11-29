@@ -4,6 +4,17 @@ All notable changes to the LMU Livery Design Tool.
 
 ## Unreleased — 19 November 2026
 
+### Added
+
+- **Change a folder's colours all at once.** Each layer folder has a palette button
+  listing every colour its layers use. Pick a new colour for one swatch and every layer
+  in the folder using that colour changes with it. The **Colours** button at the top of
+  the Layers panel does the same for the whole design.
+  - It covers fills, a pattern's second colour, text outlines and gradient stops. Each
+    layer keeps its own opacity.
+  - Locked layers and images are left alone.
+  - A whole picker drag undoes in one step.
+
 ### Fixed
 
 - **Mirrored layers stay mirrored when you deform or wave them.** Once any corner or

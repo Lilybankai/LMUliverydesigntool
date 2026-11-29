@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Eye, EyeOff, Trash2, ChevronUp, ChevronDown, ChevronRight, Copy, FlipHorizontal, Lock, Unlock, Folder, FolderPlus, FolderMinus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import ColourSwapPopover from './ColourSwapPopover';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -13,6 +14,7 @@ import {
 export default function LayerPanel({
   layers, selectedId, onSelect, onToggleVisible, onToggleLock, onRename, onDelete, onReorder, onDuplicate, onMirror,
   onCreateGroup, onAddToGroup, onRemoveFromGroup, onRenameGroup, onToggleGroupVisible, onToggleGroupLock, onUngroup, onDeleteGroup,
+  onRecolour,
 }) {
   const [editingId, setEditingId] = useState(null); // a layer id, or `group:<gid>`
   const [draft, setDraft] = useState('');
@@ -236,6 +238,7 @@ export default function LayerPanel({
             </span>
           )}
 
+          <ColourSwapPopover layers={members} title={`“${name}”`} onChange={onRecolour} />
           <Button
             variant="ghost" size="icon" className="h-5 w-5"
             onClick={() => onToggleGroupVisible(gid)}
@@ -273,7 +276,18 @@ export default function LayerPanel({
 
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs text-accent uppercase tracking-widest px-1 pb-1 font-rajdhani font-bold">Layers</p>
+      <div className="flex items-center justify-between px-1 pb-1">
+        <p className="text-xs text-accent uppercase tracking-widest font-rajdhani font-bold">Layers</p>
+        {layers.length > 0 && (
+          <ColourSwapPopover
+            layers={reversed}
+            title="this design"
+            onChange={onRecolour}
+            label="Colours"
+            triggerClassName="text-muted-foreground hover:text-foreground"
+          />
+        )}
+      </div>
       {items.length === 0 && (
         <p className="text-xs text-muted-foreground px-1 py-4 text-center">No layers yet.<br />Add a shape to begin.</p>
       )}
