@@ -6,7 +6,7 @@ import { useAuth } from '@/lib/AuthContext';
 import { useToast } from '@/components/ui/use-toast';
 import { VEHICLES } from '@/lib/vehicles';
 
-import { createLayer, createTextLayer, createFreeformLayer } from '@/lib/shapes';
+import { createLayer, createTextLayer, createFreeformLayer, createPartLayer, maskPartsFor } from '@/lib/shapes';
 import { exportCanvasAsTga } from '@/lib/exportTga';
 import { renderRegionMap, drawLiveryLayers, freeOptionFor, REGIONS } from '@/lib/regions';
 import { isOptionRegion } from '@/lib/regionPalette';
@@ -17,6 +17,7 @@ import LayerPanel from '@/components/livery/LayerPanel';
 import { applyColourToSlots } from '@/lib/layerColours';
 import PropertiesPanel from '@/components/livery/PropertiesPanel';
 import LiveryCanvas from '@/components/livery/LiveryCanvas';
+import CarPartsPanel from '@/components/livery/CarPartsPanel';
 import ImageImport from '@/components/livery/ImageImport';
 import ExportAdDialog from '@/components/livery/ExportAdDialog';
 import ApexAioPromo from '@/components/livery/ApexAioPromo';
@@ -79,6 +80,7 @@ export default function LiveryEditor() {
   const [customColour, setCustomColour] = useState('#FF0000');
   const { state: layers, set: setLayers, commit: commitLayers, undo, redo, canUndo, canRedo, reset: resetLayers } = useHistory([]);
   const [selectedId, setSelectedId] = useState(null);
+  const [hoverPart, setHoverPart] = useState(null); // car part pointed at in the Car Parts list
 
   // Keyboard shortcuts: Ctrl/Cmd+Z = undo, Ctrl/Cmd+Shift+Z or Ctrl+Y = redo
   useEffect(() => {
@@ -283,6 +285,26 @@ export default function LiveryEditor() {
     setSelectedId(layer.id);
   }, [setLayers, nextLabel]);
 
+  // Add body pieces as layers, foldered like the Car Parts panel. They go under
+  // the user's own artwork (they are bodywork) but above earlier parts.
+  const handleAddParts = useCallback((parts, folder) => {
+    if (!parts.length) return;
+    const groupId = `parts-${folder.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    const added = parts.map(p => ({ ...createPartLayer(p), groupId, groupName: folder }));
+    setLayers(prev => {
+      // Same folder: above its other parts, but under artwork placed on them.
+      let at = prev.findLastIndex(l => l.partId && l.groupId === groupId);
+      if (at === -1 && prev.some(l => l.groupId === groupId)) {
+        at = prev.findIndex(l => l.groupId === groupId) - 1;
+      } else if (at === -1) {
+        const partFolders = new Set(prev.filter(l => l.partId && l.groupId).map(l => l.groupId));
+        at = prev.findLastIndex(l => partFolders.has(l.groupId));
+      }
+      return [...prev.slice(0, at + 1), ...added, ...prev.slice(at + 1)];
+    });
+    if (added.length === 1) setSelectedId(added[0].id);
+  }, [setLayers]);
+
   const handleCancelDraw = useCallback(() => setAreaDrawing(false), []);
 
   // Normal layer change — commits to history (used by properties panel, etc.)
@@ -372,7 +394,8 @@ export default function LiveryEditor() {
       if (!group.length) return prev;
       const src = prev.find(l => l.id === layerId);
       if (!src) return prev;
-      const moved = { ...src, groupId: gid, groupName: group[0].groupName };
+      // maskTo names a part of the old folder, so start afresh in the new one.
+      const moved = { ...src, groupId: gid, groupName: group[0].groupName, maskTo: undefined };
       const without = prev.filter(l => l.id !== layerId);
       let insertAt = without.length;
       for (let i = 0; i < without.length; i++) if (without[i].groupId === gid) insertAt = i + 1;
@@ -468,7 +491,7 @@ export default function LiveryEditor() {
         label: nextLabel(base, prev),
       };
       // Freeform layers carry their geometry in `points`, not x/y — offset those too.
-      if (src.type === 'freeform' && Array.isArray(src.points)) {
+      if (src.type === 'freeform' && Array.isArray(src.points) && !src.contours) {
         copy.points = src.points.map(p => ({ x: p.x + 30, y: p.y + 30 }));
       }
       const arr = [...prev];
@@ -849,6 +872,14 @@ export default function LiveryEditor() {
               onOpenGroupChange={setToolbarGroup}
             />
           </div>
+
+          <CarPartsPanel
+            url={vehicle.partsUrl}
+            layers={layers}
+            onAddParts={handleAddParts}
+            onSelect={setSelectedId}
+            onHoverPart={setHoverPart}
+          />
           <div data-tutorial="image-import">
             <ImageImport onImageLayer={handleImageLayer} />
           </div>
@@ -990,6 +1021,7 @@ export default function LiveryEditor() {
           guidesVisible={guidesVisible}
           regionPreview={regionPreview ? regionPreviewCanvas : null}
           drawMode={areaDrawing}
+          hoverPart={hoverPart}
           onFinishDraw={handleFinishDraw}
           onCancelDraw={handleCancelDraw}
         />
@@ -1047,6 +1079,7 @@ export default function LiveryEditor() {
                 ) : (
                   <PropertiesPanel
                     layer={selectedLayer}
+                    maskParts={maskPartsFor(selectedLayer, layers)}
                     onChange={handleLayerChange}
                     onSetRegion={handleSetRegion}
                     onSetChrome={handleSetChrome}

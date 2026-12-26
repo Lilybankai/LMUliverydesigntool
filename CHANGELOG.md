@@ -38,6 +38,14 @@ All notable changes to the LMU Livery Design Tool.
     row or the **Material Region** section of the Properties panel. Its shape is stamped in
     solid region colour over the car's default map. Tags save with the design.
   - A **Region Map** switch previews the map on the canvas, with a colour key.
+- **Car Parts, for all 39 cars.** The left panel lists the car's own body pieces in folders
+  (Front, Top, Left side, Right side, Rear, Other). Clicking a part adds it as a layer in
+  the matching folder, and the folder button adds every part in it. Hovering over a part
+  highlights it on the canvas, with a ring around small ones. Small or unidentified pieces
+  are numbered in **Other**. Names were read off the templates by eye.
+- **Artwork masks to the car part.** A shape, sticker or image put in a folder with car
+  parts is confined to those parts. **Mask to** in the Properties panel picks every part in
+  the folder, one part, or no mask. The mask also applies to the exported region map.
 
 ## Unreleased — 19 November 2026
 

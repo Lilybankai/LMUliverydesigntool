@@ -179,6 +179,20 @@ Known limitations:
 - Material groups (`Carbon`, `Carbon Fibre`, `PARTS`, `plastic`) are dropped from both
   outputs; they vary wildly between files and Porsche 963's covers the whole canvas.
 
+### Car parts
+
+The Car Parts panel reads `public/carparts/<vehicleId>.json`, built from the template's
+wireframe and the shipped guide by `scripts/car-parts.mjs`. Every vehicle needs one:
+
+```bash
+node --max-old-space-size=6000 scripts/car-parts.mjs aston_martin_gt3 --sheet /tmp/sheet
+```
+
+`--sheet` also writes a numbered picture and list of the pieces. Each car's names live in
+`scripts/carparts/<vehicleId>.mjs` as a point inside the piece. The same file can split a
+panel along a shut line (`cuts`), separate pieces that touch (`walls`), or mark a gap the
+guide has painted over (`gaps`). Unnamed pieces go in Other.
+
 ### Default region maps
 
 LMU reads `customskin_region.tga` next to `customskin.tga` and picks a material per

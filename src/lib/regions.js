@@ -6,7 +6,7 @@
 // car's default region image and each layer tagged with `layer.region` is
 // stamped on top in its region colour, in layer order.
 
-import { drawShape } from '@/lib/shapes';
+import { drawMaskedShape } from '@/lib/shapes';
 import { REGIONS, regionByKey, snapToPalette, chromeTone, CHROME_TONE_LIGHT } from '@/lib/regionPalette';
 
 export { REGIONS, regionByKey, snapToPalette };
@@ -33,7 +33,7 @@ function solidLayer(layer) {
 
 // Draw a layer's full shape in one flat colour, whatever its own colours and
 // opacity. `scratch` is a canvas the size of the target, reused between calls.
-function stampLayer(ctx, layer, hex, scratch, scale = 1) {
+function stampLayer(ctx, layer, layers, hex, scratch, scale = 1) {
   const { width: W, height: H } = scratch;
   const sctx = scratch.getContext('2d');
   sctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -42,7 +42,7 @@ function stampLayer(ctx, layer, hex, scratch, scale = 1) {
   sctx.clearRect(0, 0, W, H);
   sctx.setTransform(scale, 0, 0, scale, 0, 0);
   sctx.save();
-  drawShape(sctx, solidLayer(layer));
+  drawMaskedShape(sctx, solidLayer(layer), layers);
   sctx.restore();
   // Keep the coverage, replace the colours.
   sctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -62,14 +62,14 @@ export function drawLiveryLayers(ctx, layers) {
   let scratch = null;
   for (const layer of layers) {
     if (!layer.visible) continue;
-    if (!layer.chrome) { drawShape(ctx, layer); continue; }
+    if (!layer.chrome) { drawMaskedShape(ctx, layer, layers); continue; }
     if (!scratch) {
       scratch = document.createElement('canvas');
       scratch.width = ctx.canvas.width;
       scratch.height = ctx.canvas.height;
     }
     const t = chromeTone(layer);
-    stampLayer(ctx, layer, `rgb(${t},${t},${t})`, scratch);
+    stampLayer(ctx, layer, layers, `rgb(${t},${t},${t})`, scratch);
   }
 }
 
@@ -153,7 +153,7 @@ export function renderRegionMap({ width, height, defaultImg, layers, scale = 1 }
     const scratch = document.createElement('canvas');
     scratch.width = W;
     scratch.height = H;
-    for (const layer of tagged) stampLayer(ctx, layer, regionByKey(layer.region).hex, scratch, scale);
+    for (const layer of tagged) stampLayer(ctx, layer, layers, regionByKey(layer.region).hex, scratch, scale);
   }
 
   // Snap once at the end: the game wants exact palette colours only.

@@ -427,6 +427,8 @@ export const VEHICLES = [
 // rather than listed per entry so the two can never drift apart.
 for (const v of VEHICLES) {
   v.bodyMask = `/lmutemplates/MASK_${v.id}.webp`;
+  // Named body pieces for the Car Parts panel (scripts/car-parts.mjs).
+  v.partsUrl = `/carparts/${v.id}.json`;
   // Default material-region map (exact LMU region palette). May be missing for
   // a car; the editor then falls back to all base paint.
   v.regionMap = `/lmutemplates/REGION_${v.id}.webp`;

@@ -9,6 +9,7 @@ import HoldButton from './HoldButton';
 import TextEditorPanel from './TextEditorPanel';
 import GradientPanel from './GradientPanel';
 import { RegionSection } from './RegionPicker';
+import MaskSection from './MaskSection';
 import { SHAPE_TYPES } from '@/lib/shapes';
 
 // Pattern & texture options offered as fills for a freeform area.
@@ -73,7 +74,7 @@ function ColourField({ label, value, fallback, onChange }) {
   );
 }
 
-export default function PropertiesPanel({ layer, onChange, onSetRegion, onSetChrome }) {
+export default function PropertiesPanel({ layer, maskParts = [], onChange, onSetRegion, onSetChrome }) {
   const [nudgeStep, setNudgeStep] = useState(10);
   const [sizeStep, setSizeStep] = useState(10);
   const [distortOpen, setDistortOpen] = useState(false);
@@ -104,6 +105,7 @@ export default function PropertiesPanel({ layer, onChange, onSetRegion, onSetChr
     };
     return (
       <div className="flex flex-col gap-4 p-1">
+        <MaskSection layer={layer} parts={maskParts} onChange={onChange} />
         <RegionSection layer={layer} onSetRegion={onSetRegion} onSetChrome={onSetChrome} onChange={onChange} />
 
         <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-rajdhani">Area Fill</p>
@@ -294,6 +296,7 @@ export default function PropertiesPanel({ layer, onChange, onSetRegion, onSetChr
 
   return (
     <div className="flex flex-col gap-4 p-1">
+      <MaskSection layer={layer} parts={maskParts} onChange={onChange} />
       <RegionSection layer={layer} onSetRegion={onSetRegion} onSetChrome={onSetChrome} onChange={onChange} />
 
       <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-rajdhani">Properties</p>
