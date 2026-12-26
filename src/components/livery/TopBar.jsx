@@ -278,9 +278,9 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
           <div className="absolute right-0 top-10 w-72 bg-card border border-border rounded-md shadow-lg z-50 p-3">
             <ol className="flex flex-col gap-1.5">
               {[
-                'Export the TGA using the button below',
+                'Export the TGAs using the button below (customskin.tga + customskin_region.tga)',
                 'Open the folder in Windows Explorer',
-                'Drop customskin.tga into that folder',
+                'Drop both customskin.tga and customskin_region.tga into that folder',
                 'Launch LMU — your livery will appear in-game',
               ].map((step, i) => (
                 <li key={i} className="flex items-start gap-2">

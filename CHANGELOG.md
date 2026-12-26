@@ -2,6 +2,43 @@
 
 All notable changes to the LMU Livery Design Tool.
 
+## Planned release — 1 January 2027
+
+### Added
+
+- **The IC class and the Chevrolet Camaro ZL1, taking the roster from 38 to 39.** The
+  Camaro is extracted from the official `Template_IC_CamaroZL1_2023.psd` and appears
+  under a new **IC** option in the Class filter, listed after GTE. Its PSD has a single
+  plate set (Le Mans 24h / TotalEnergies) and no series variants, so it carries no
+  WEC/ELMS badge. Its full-canvas `carbon` layer is left off the sticker sheet like every
+  other car's carbon (sheet coverage 2.5%). The file keeps its `Mask(Disable for export)`
+  plate inside a group, which the extractor does not read, so the body outline comes from
+  the wireframe (65% of the texture, 0% stranded decals).
+- **Make Chrome.** One switch in the Properties panel gives a layer a mirror finish. It tags
+  the layer as the Option the car's own plates and logos use least, and exports its shape
+  as a flat grey. **Chrome Tone** sets that grey from Dark (black) to Light (the grey on
+  the cars' number plates), starting at a mid grey tuned in game (90), which changes how dark or light the chrome looks in LMU. The
+  canvas shows it as silver. Regions, colours and
+  opacity can still be set by hand instead.
+- **Recolour imported images.** An image layer has a **Colour Overlay** switch, like
+  Photoshop's Colour Overlay effect: every visible pixel takes the overlay colour and the
+  transparent areas stay transparent, so a white PNG sticker can be turned any
+  other colour. Picking an overlay colour switches it on; switching it off restores
+  the original artwork. The colour's opacity slider blends the overlay over the original.
+  Overlaid images also join the folder and design-wide **Colours** swap. Existing designs
+  are unchanged until the switch is turned on.
+- **Material regions: `customskin_region.tga` with every download.** LMU reads this file
+  next to `customskin.tga` to decide each area's finish: black base paint, red carbon,
+  green option 1, blue option 2, white stickers. The finish of Option 1 / 2 (matte, satin,
+  chrome…) is chosen in LMU's Material Settings.
+  - Every car ships a default map, `REGION_<car>.webp`, holding the official template's
+    carbon / matte / satin / sticker areas in LMU's exact region colours. It is built
+    from each PSD's `Region` group by `scripts/psd-regions.mjs`.
+  - Any layer, or a whole folder, can be given one of the five regions from the dot on its
+    row or the **Material Region** section of the Properties panel. Its shape is stamped in
+    solid region colour over the car's default map. Tags save with the design.
+  - A **Region Map** switch previews the map on the canvas, with a colour key.
+
 ## Unreleased — 19 November 2026
 
 ### Added

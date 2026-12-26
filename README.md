@@ -87,7 +87,10 @@ Conventions the extractor relies on (verified across the pack, not assumed):
   `Wireframe`, `Background`), so it is selected by position.
 - `Base` / `Color Fill 1` is the backing colour and is re-rendered white.
 - `Mask(Disable for export)` supplies the black surround around the UV islands — it
-  belongs in the UV guide but not the sticker sheet.
+  belongs in the UV guide but not the sticker sheet. It is read only as a top-level
+  masked layer: the Chevrolet Camaro ZL1 (IC) wraps it in a **group** of the same name,
+  which is skipped as scaffolding, and its outline is reconstructed from the wireframe
+  instead (65%, 0% stranded decals - no override needed).
 - `Region` and `Levels *` are authoring scaffolding and are dropped.
 - Series plates live under `Number Plates (Don't Move)`, usually shipped hidden;
   `--series WEC|ELMS|LM` picks which subtree to render.
@@ -175,6 +178,34 @@ Known limitations:
   naming every affected layer so they can be checked by eye.
 - Material groups (`Carbon`, `Carbon Fibre`, `PARTS`, `plastic`) are dropped from both
   outputs; they vary wildly between files and Porsche 963's covers the whole canvas.
+
+### Default region maps
+
+LMU reads `customskin_region.tga` next to `customskin.tga` and picks a material per
+pixel from five exact colours: black `#000000` base paint, red `#FF0000` carbon, green
+`#00FF00` option 1 (matte), blue `#0000FF` option 2 (satin/chrome), white `#FFFFFF`
+stickers/plates. Each official PSD ships its default map as a hidden top-level `Region`
+group (`Regions` in the Duqueine, ADESS, Vanwall and Glickenhaus files), which `scripts/psd-regions.mjs` turns into `REGION_<vehicleId>.png`:
+
+```bash
+# every car in the manifest plus the 2025 GT3 roster, one child process per PSD
+node --max-old-space-size=12288 scripts/psd-regions.mjs public/lmutemplates
+# one class / one car
+node --max-old-space-size=12288 scripts/psd-regions.mjs public/lmutemplates GTE
+# a PSD not in the manifest yet
+node --max-old-space-size=12288 scripts/psd-regions.mjs public/lmutemplates \
+  --psd Template_IC_CamaroZL1_2023.psd --id chevrolet_camaro_zl1_ic
+node scripts/webp-convert.mjs
+```
+
+The group's children are solid-colour fill layers confined by masks (`Region 0`..`4`
+in most files, named ones such as `Chrome` / `Car Wrap` / `Carbon Fibre` in others).
+A child's colour is its **own fill**, never its index or name — `Region 2` is green on
+the Oreca but blue on the Camaro, and the Mustang EVO's `Chrome` is green. So the
+group is composited bottom→top onto black (layer alpha × mask × opacity, honouring
+mask `defaultColor` and offsets) and every pixel is snapped to the nearest palette
+colour. The script prints each car's colour mix, warns on a map that is >98% black,
+and lists files with no `Region` group (nothing is written for those).
 
 ### Repairs without a PSD
 

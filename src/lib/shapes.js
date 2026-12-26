@@ -1358,6 +1358,60 @@ function drawFreeform(ctx, layer) {
   ctx.restore();
 }
 
+// ─── Image colour overlay ───────────────────────────────────────────────────
+// Like Photoshop's "Colour Overlay" layer effect: every visible pixel of the
+// image takes `layer.colour`, keeping the image's own transparency, so a PNG
+// sticker can be recoloured. A #rrggbbaa colour's alpha acts as the overlay's
+// opacity over the original artwork. The tinted copy is cached per image
+// element and colour (latest only, so a picker drag doesn't pile up canvases).
+const overlayCache = new WeakMap();
+
+function parseOverlayColour(c) {
+  const s = typeof c === 'string' ? c.trim() : '';
+  if (/^#[0-9a-f]{3}$/i.test(s)) return { rgb: '#' + s.slice(1).split('').map(x => x + x).join(''), alpha: 1 };
+  if (/^#[0-9a-f]{6}$/i.test(s)) return { rgb: s, alpha: 1 };
+  if (/^#[0-9a-f]{8}$/i.test(s)) return { rgb: s.slice(0, 7), alpha: parseInt(s.slice(7, 9), 16) / 255 };
+  return { rgb: s || '#ffffff', alpha: 1 };
+}
+
+/** What to draw for an image layer: the original, or its colour-overlaid copy. */
+export function imageLayerSource(layer) {
+  const img = layer._imgElement;
+  if (!img || !layer.colourOverlay) return img;
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  if (!w || !h) return img;
+  const key = String(layer.colour);
+  const hit = overlayCache.get(img);
+  if (hit && hit.key === key) return hit.canvas;
+  const canvas = hit?.canvas || document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const c = canvas.getContext('2d');
+  c.clearRect(0, 0, w, h);
+  const { rgb, alpha } = parseOverlayColour(layer.colour);
+  // Tint: the colour, clipped to the image's alpha.
+  c.globalCompositeOperation = 'source-over';
+  c.drawImage(img, 0, 0, w, h);
+  c.globalCompositeOperation = 'source-in';
+  c.fillStyle = rgb;
+  c.fillRect(0, 0, w, h);
+  if (alpha < 1) {
+    // Partial overlay: original artwork underneath, tint on top at `alpha`.
+    const tint = document.createElement('canvas');
+    tint.width = w; tint.height = h;
+    tint.getContext('2d').drawImage(canvas, 0, 0);
+    c.globalCompositeOperation = 'source-over';
+    c.clearRect(0, 0, w, h);
+    c.drawImage(img, 0, 0, w, h);
+    c.globalCompositeOperation = 'source-atop';
+    c.globalAlpha = alpha;
+    c.drawImage(tint, 0, 0);
+    c.globalAlpha = 1;
+  }
+  c.globalCompositeOperation = 'source-over';
+  overlayCache.set(img, { key, canvas });
+  return canvas;
+}
+
 // ─── Main draw dispatcher ───────────────────────────────────────────────────
 
 export function drawShape(ctx, layer) {
@@ -1374,7 +1428,7 @@ export function drawShape(ctx, layer) {
     if (hasDistort) {
       // Draw image into offscreen at natural size (top-left coords), warp onto distorted quad
       drawWarped(ctx, layer, (c, hw, hh, w, h) => {
-        c.drawImage(layer._imgElement, 0, 0, w, h);
+        c.drawImage(imageLayerSource(layer), 0, 0, w, h);
       }, false);
     } else {
       ctx.save();
@@ -1386,7 +1440,7 @@ export function drawShape(ctx, layer) {
       if (layer.flipX) ctx.scale(-1, 1);
       if (layer.flipY) ctx.scale(1, -1);
       if (layer.skewX) ctx.transform(1, 0, Math.tan((layer.skewX * Math.PI) / 180), 1, 0, 0);
-      ctx.drawImage(layer._imgElement, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
+      ctx.drawImage(imageLayerSource(layer), -layer.width / 2, -layer.height / 2, layer.width, layer.height);
       ctx.restore();
     }
     return;

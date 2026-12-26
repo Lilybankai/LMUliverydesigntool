@@ -3,10 +3,12 @@ import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
 import { RotateCcw, RotateCw, FlipHorizontal2, FlipVertical2, ChevronUp, ChevronDown, ChevronLeft, ChevronRight, ChevronRight as ChevR, Link2, Link2Off } from 'lucide-react';
 import HoldButton from './HoldButton';
 import TextEditorPanel from './TextEditorPanel';
 import GradientPanel from './GradientPanel';
+import { RegionSection } from './RegionPicker';
 import { SHAPE_TYPES } from '@/lib/shapes';
 
 // Pattern & texture options offered as fills for a freeform area.
@@ -71,7 +73,7 @@ function ColourField({ label, value, fallback, onChange }) {
   );
 }
 
-export default function PropertiesPanel({ layer, onChange }) {
+export default function PropertiesPanel({ layer, onChange, onSetRegion, onSetChrome }) {
   const [nudgeStep, setNudgeStep] = useState(10);
   const [sizeStep, setSizeStep] = useState(10);
   const [distortOpen, setDistortOpen] = useState(false);
@@ -102,6 +104,8 @@ export default function PropertiesPanel({ layer, onChange }) {
     };
     return (
       <div className="flex flex-col gap-4 p-1">
+        <RegionSection layer={layer} onSetRegion={onSetRegion} onSetChrome={onSetChrome} onChange={onChange} />
+
         <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-rajdhani">Area Fill</p>
 
         {/* Fill mode: solid colour vs pattern/texture */}
@@ -290,17 +294,36 @@ export default function PropertiesPanel({ layer, onChange }) {
 
   return (
     <div className="flex flex-col gap-4 p-1">
+      <RegionSection layer={layer} onSetRegion={onSetRegion} onSetChrome={onSetChrome} onChange={onChange} />
+
       <p className="text-[10px] text-muted-foreground uppercase tracking-widest font-rajdhani">Properties</p>
 
       {/* Text editor — only for text layers */}
       {isText && <TextEditorPanel layer={layer} onChange={onChange} />}
 
+      {/* Colour overlay — images only: recolour the artwork, keeping its transparency */}
+      {isImage && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-col">
+            <Label className="text-xs">Colour Overlay</Label>
+            <span className="text-[10px] text-muted-foreground leading-snug">Recolour the image, keeping its transparent areas</span>
+          </div>
+          <Switch
+            checked={!!layer.colourOverlay}
+            onCheckedChange={v => update('colourOverlay', v)}
+            aria-label="Colour overlay"
+          />
+        </div>
+      )}
+
       {/* Colour */}
       <ColourField
-        label={isText ? 'Text Colour' : isPatternOrTexture ? 'Colour 1' : 'Colour'}
+        label={isText ? 'Text Colour' : isPatternOrTexture ? 'Colour 1' : isImage ? 'Overlay Colour' : 'Colour'}
         value={layer.colour}
         fallback="#000000"
-        onChange={v => update('colour', v)}
+        onChange={v => (isImage && !layer.colourOverlay
+          ? onChange({ ...layer, colour: v, colourOverlay: true })
+          : update('colour', v))}
       />
 
       {/* Second colour for patterns/textures */}

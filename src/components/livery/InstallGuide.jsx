@@ -77,9 +77,9 @@ export default function InstallGuide() {
           </div>
           <ol className="flex flex-col gap-1.5">
             {[
-              'Export the TGA using the button above',
+              'Export the TGAs using the button above (customskin.tga + customskin_region.tga)',
               'Open the folder below in Windows Explorer',
-              'Drop customskin.tga into that folder',
+              'Drop both customskin.tga and customskin_region.tga into that folder',
               'Launch LMU — your livery will appear in-game',
             ].map((step, i) => (
               <li key={i} className="flex items-start gap-2">

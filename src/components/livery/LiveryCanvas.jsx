@@ -3,8 +3,10 @@ const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { Plus, Minus, ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { drawShape, hitTest, getLayerCornerPoints, getLayerEdgePoints, storedHandleIndex, pointInPolygon, withFreeformBBox, DEFAULT_CORNERS, DEFAULT_EDGES } from '@/lib/shapes';
+import { chromePreviewLayer } from '@/lib/regions';
 import { loadGoogleFont } from '@/lib/googleFonts';
 import CanvasTips from './CanvasTips';
+import { REGIONS } from '@/lib/regionPalette';
 
 const UV_OPACITY = 0.5;
 const CORNER_HANDLE_RADIUS = 18;
@@ -42,7 +44,7 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 5;
 const PAN_STEP = 50;
 
-export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, layers, selectedId, onSelect, onLayerChange, onLayerCommit, uvVisible, stickersVisible, guidesVisible = false, drawMode = false, onFinishDraw, onCancelDraw }) {
+export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, layers, selectedId, onSelect, onLayerChange, onLayerCommit, uvVisible, stickersVisible, guidesVisible = false, regionPreview = null, drawMode = false, onFinishDraw, onCancelDraw }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const uvImageRef = useRef(null);
@@ -198,7 +200,14 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
     ctx.fillStyle = '#1a1a1a';
     ctx.fillRect(0, 0, W, H);
 
-    if (baseOpacity > 0) {
+    if (regionPreview) {
+      // Material-region preview: the (low-res) region map replaces the livery.
+      // Nearest-neighbour upscale keeps the region edges hard.
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(regionPreview, 0, 0, W, H);
+      ctx.restore();
+    } else if (baseOpacity > 0) {
       ctx.save();
       ctx.globalAlpha = baseOpacity;
 
@@ -226,21 +235,23 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
       ctx.restore();
     }
 
-    for (const layer of layers) {
-      if (!layer.visible) continue;
-      drawShape(ctx, layer);
+    if (!regionPreview) {
+      for (const layer of layers) {
+        if (!layer.visible) continue;
+        drawShape(ctx, chromePreviewLayer(layer));
+      }
     }
 
     if (uvVisible && uvImageRef.current) {
       ctx.save();
       // Show UV at full opacity when base is transparent, blend down as base fills in
-      ctx.globalAlpha = UV_OPACITY + (1 - UV_OPACITY) * (1 - baseOpacity);
+      ctx.globalAlpha = regionPreview ? UV_OPACITY : UV_OPACITY + (1 - UV_OPACITY) * (1 - baseOpacity);
       ctx.drawImage(uvImageRef.current, 0, 0, W, H);
       ctx.restore();
     }
 
-    // Class stickers — always rendered on top
-    if (stickersVisible && stickersImageRef.current) {
+    // Class stickers — always rendered on top (not part of the region map)
+    if (!regionPreview && stickersVisible && stickersImageRef.current) {
       ctx.drawImage(stickersImageRef.current, 0, 0, W, H);
     }
 
@@ -388,7 +399,7 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
       }
       ctx.restore();
     }
-  }, [layers, baseColour, baseOpacity, selectedId, uvVisible, uvLoaded, stickersVisible, stickersLoaded, maskLoaded, scale, fontTick, drawMode, draft, draftCursor]);
+  }, [layers, baseColour, baseOpacity, selectedId, uvVisible, uvLoaded, stickersVisible, stickersLoaded, maskLoaded, scale, fontTick, drawMode, draft, draftCursor, regionPreview]);
 
   // Zoom centred on a point (container-relative px coords)
   const applyZoom = useCallback((factor, originX, originY) => {
@@ -825,6 +836,21 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
             }} />
           </div>
         </>
+      )}
+
+      {/* Region-map legend */}
+      {regionPreview && (
+        <div className="absolute bottom-3 left-3 z-20 px-2.5 py-2 rounded-lg bg-card/95 border border-border shadow-lg select-none pointer-events-none">
+          <p className="text-[10px] font-rajdhani font-bold uppercase tracking-widest text-accent mb-1">Region Map</p>
+          <ul className="flex flex-col gap-0.5">
+            {REGIONS.map(r => (
+              <li key={r.key} className="flex items-center gap-1.5 text-[11px] text-foreground" title={r.hint}>
+                <span className="w-3 h-3 rounded-sm border border-border flex-shrink-0" style={{ background: r.hex }} />
+                {r.label}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {/* Sponsor Logo */}

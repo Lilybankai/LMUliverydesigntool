@@ -6,7 +6,7 @@ const LMU_BASE = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Le Mans Ult
  * Display order for the class-grouped vehicle picker. Any class not listed here is
  * appended after these, so adding a class to VEHICLES can never hide it.
  */
-export const CLASS_ORDER = ['Hypercar', 'LMP2', 'LMP3', 'LMGT3', 'GTE'];
+export const CLASS_ORDER = ['Hypercar', 'LMP2', 'LMP3', 'LMGT3', 'GTE', 'IC'];
 
 /**
  * NOTE: `id` is persisted as `saved_designs.vehicle_id` (free text, no FK), and an
@@ -407,6 +407,19 @@ export const VEHICLES = [
     canvasWidth: 4096,
     canvasHeight: 4096,
   },
+
+  // --- IC --------------------------------------------------------------------
+  // Its PSD carries a single plate set (Le Mans 24h / TotalEnergies) with no series
+  // variants, so there is nothing to disambiguate and no series badge.
+  {
+    id: 'chevrolet_camaro_zl1_ic',
+    name: 'Chevrolet Camaro ZL1',
+    class: 'IC',
+    uvMap: '/lmutemplates/ChevroletCamaroZL1_2023_UV.webp',
+    classStickers: '/lmutemplates/TOP_ChevroletCamaroZL1_2023.webp',
+    canvasWidth: 4096,
+    canvasHeight: 4096,
+  },
 ];
 
 // Body-parts mask (white = car panels, transparent = surround), used to confine the
@@ -414,6 +427,9 @@ export const VEHICLES = [
 // rather than listed per entry so the two can never drift apart.
 for (const v of VEHICLES) {
   v.bodyMask = `/lmutemplates/MASK_${v.id}.webp`;
+  // Default material-region map (exact LMU region palette). May be missing for
+  // a car; the editor then falls back to all base paint.
+  v.regionMap = `/lmutemplates/REGION_${v.id}.webp`;
 }
 
 /** VEHICLES bucketed by class, in CLASS_ORDER, for the grouped picker. */
