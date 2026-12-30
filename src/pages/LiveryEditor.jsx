@@ -6,8 +6,10 @@ import { useAuth } from '@/lib/AuthContext';
 import { useToast } from '@/components/ui/use-toast';
 import { VEHICLES } from '@/lib/vehicles';
 
-import { createLayer, createTextLayer, createFreeformLayer, drawShape } from '@/lib/shapes';
+import { createLayer, createTextLayer, createFreeformLayer, createPartLayer, maskPartsFor } from '@/lib/shapes';
 import { exportCanvasAsTga } from '@/lib/exportTga';
+import { renderRegionMap, drawLiveryLayers, freeOptionFor, REGIONS } from '@/lib/regions';
+import { isOptionRegion } from '@/lib/regionPalette';
 import { loadImageFile } from '@/lib/importImage';
 import TopBar from '@/components/livery/TopBar';
 import Toolbar from '@/components/livery/Toolbar';
@@ -15,6 +17,7 @@ import LayerPanel from '@/components/livery/LayerPanel';
 import { applyColourToSlots } from '@/lib/layerColours';
 import PropertiesPanel from '@/components/livery/PropertiesPanel';
 import LiveryCanvas from '@/components/livery/LiveryCanvas';
+import CarPartsPanel from '@/components/livery/CarPartsPanel';
 import ImageImport from '@/components/livery/ImageImport';
 import ExportAdDialog from '@/components/livery/ExportAdDialog';
 import ApexAioPromo from '@/components/livery/ApexAioPromo';
@@ -77,6 +80,7 @@ export default function LiveryEditor() {
   const [customColour, setCustomColour] = useState('#FF0000');
   const { state: layers, set: setLayers, commit: commitLayers, undo, redo, canUndo, canRedo, reset: resetLayers } = useHistory([]);
   const [selectedId, setSelectedId] = useState(null);
+  const [hoverPart, setHoverPart] = useState(null); // car part pointed at in the Car Parts list
 
   // Keyboard shortcuts: Ctrl/Cmd+Z = undo, Ctrl/Cmd+Shift+Z or Ctrl+Y = redo
   useEffect(() => {
@@ -99,6 +103,8 @@ export default function LiveryEditor() {
   const [uvVisible, setUvVisible] = useState(true);
   const [stickersVisible, setStickersVisible] = useState(true);
   const [guidesVisible, setGuidesVisible] = useState(false);
+  // Show the material-region map in place of the livery on the canvas.
+  const [regionPreview, setRegionPreview] = useState(false);
   const [baseOpacity, setBaseOpacity] = useState(1);
   const [adOpen, setAdOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(false);
@@ -177,6 +183,41 @@ export default function LiveryEditor() {
     img.src = vehicle.classStickers;
   }, [vehicle.classStickers]);
 
+  // Default material-region map for the car. Missing → null, which renders as
+  // all base paint. `regionImgTick` re-renders the preview once it arrives.
+  const regionImgRef = useRef(null);
+  const [regionImgTick, setRegionImgTick] = useState(0);
+  useEffect(() => {
+    regionImgRef.current = null;
+    setRegionImgTick((n) => n + 1);
+    if (!vehicle.regionMap) return;
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { if (!cancelled) { regionImgRef.current = img; setRegionImgTick((n) => n + 1); } };
+    img.onerror = () => { if (!cancelled) regionImgRef.current = null; };
+    img.src = vehicle.regionMap;
+    return () => { cancelled = true; };
+  }, [vehicle.regionMap]);
+
+  // Low-res region map for the canvas preview, re-rendered (debounced) as the
+  // design changes. Only computed while the preview is switched on.
+  const [regionPreviewCanvas, setRegionPreviewCanvas] = useState(null);
+  useEffect(() => {
+    if (!regionPreview) return;
+    const t = setTimeout(() => {
+      const scale = Math.min(1, 1024 / Math.max(vehicle.canvasWidth, vehicle.canvasHeight));
+      setRegionPreviewCanvas(renderRegionMap({
+        width: vehicle.canvasWidth,
+        height: vehicle.canvasHeight,
+        defaultImg: regionImgRef.current,
+        layers,
+        scale,
+      }));
+    }, 150);
+    return () => clearTimeout(t);
+  }, [regionPreview, layers, vehicle.canvasWidth, vehicle.canvasHeight, regionImgTick]);
+
   const handleVehicleChange = useCallback((id) => {
     setVehicleId(id);
     resetLayers([]);
@@ -244,6 +285,26 @@ export default function LiveryEditor() {
     setSelectedId(layer.id);
   }, [setLayers, nextLabel]);
 
+  // Add body pieces as layers, foldered like the Car Parts panel. They go under
+  // the user's own artwork (they are bodywork) but above earlier parts.
+  const handleAddParts = useCallback((parts, folder) => {
+    if (!parts.length) return;
+    const groupId = `parts-${folder.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    const added = parts.map(p => ({ ...createPartLayer(p), groupId, groupName: folder }));
+    setLayers(prev => {
+      // Same folder: above its other parts, but under artwork placed on them.
+      let at = prev.findLastIndex(l => l.partId && l.groupId === groupId);
+      if (at === -1 && prev.some(l => l.groupId === groupId)) {
+        at = prev.findIndex(l => l.groupId === groupId) - 1;
+      } else if (at === -1) {
+        const partFolders = new Set(prev.filter(l => l.partId && l.groupId).map(l => l.groupId));
+        at = prev.findLastIndex(l => partFolders.has(l.groupId));
+      }
+      return [...prev.slice(0, at + 1), ...added, ...prev.slice(at + 1)];
+    });
+    if (added.length === 1) setSelectedId(added[0].id);
+  }, [setLayers]);
+
   const handleCancelDraw = useCallback(() => setAreaDrawing(false), []);
 
   // Normal layer change — commits to history (used by properties panel, etc.)
@@ -271,6 +332,43 @@ export default function LiveryEditor() {
     setLayers(prev => prev.map(l => l.id === id ? { ...l, locked: !l.locked } : l));
   }, [setLayers]);
 
+  // Tag layers with a material region, or clear it with null (the layer then
+  // just follows the car's default map). One undo step for the whole set.
+  const handleSetRegion = useCallback((ids, regionKey) => {
+    const targets = new Set(ids);
+    setLayers(prev => prev.map(l => {
+      if (!targets.has(l.id)) return l;
+      if (!regionKey) {
+        if (!l.region) return l;
+        const next = { ...l };
+        delete next.region;
+        delete next.chrome;
+        return next;
+      }
+      if (l.region === regionKey) return l;
+      const next = { ...l, region: regionKey };
+      // Chrome only exists on Option 1 / 2, so any other region ends it.
+      if (!isOptionRegion(regionKey)) delete next.chrome;
+      return next;
+    }), { commit: true });
+  }, [setLayers]);
+
+  // One-switch chrome. Uses the option the car's own plates and logos don't,
+  // unless the layer is already on one. Colours are left as they were, so
+  // switching it off brings the original look back.
+  const handleSetChrome = useCallback((ids, on) => {
+    const targets = new Set(ids);
+    const option = on ? freeOptionFor(regionImgRef.current) : null;
+    setLayers(prev => prev.map(l => {
+      if (!targets.has(l.id)) return l;
+      if (on) return { ...l, chrome: true, region: isOptionRegion(l.region) ? l.region : option };
+      const next = { ...l };
+      delete next.chrome;
+      delete next.region;
+      return next;
+    }), { commit: true });
+  }, [setLayers]);
+
   const handleRenameLayer = useCallback((id, label) => {
     setLayers(prev => prev.map(l => l.id === id ? { ...l, label } : l));
   }, [setLayers]);
@@ -296,7 +394,8 @@ export default function LiveryEditor() {
       if (!group.length) return prev;
       const src = prev.find(l => l.id === layerId);
       if (!src) return prev;
-      const moved = { ...src, groupId: gid, groupName: group[0].groupName };
+      // maskTo names a part of the old folder, so start afresh in the new one.
+      const moved = { ...src, groupId: gid, groupName: group[0].groupName, maskTo: undefined };
       const without = prev.filter(l => l.id !== layerId);
       let insertAt = without.length;
       for (let i = 0; i < without.length; i++) if (without[i].groupId === gid) insertAt = i + 1;
@@ -392,7 +491,7 @@ export default function LiveryEditor() {
         label: nextLabel(base, prev),
       };
       // Freeform layers carry their geometry in `points`, not x/y — offset those too.
-      if (src.type === 'freeform' && Array.isArray(src.points)) {
+      if (src.type === 'freeform' && Array.isArray(src.points) && !src.contours) {
         copy.points = src.points.map(p => ({ x: p.x + 30, y: p.y + 30 }));
       }
       const arr = [...prev];
@@ -609,10 +708,7 @@ export default function LiveryEditor() {
     const ctx = offscreen.getContext('2d');
     ctx.fillStyle = resolvedBase;
     ctx.fillRect(0, 0, offscreen.width, offscreen.height);
-    for (const layer of layers) {
-      if (!layer.visible) continue;
-      drawShape(ctx, layer);
-    }
+    drawLiveryLayers(ctx, layers);
     // Class stickers — always on top for export
     if (stickersVisible && stickersImgRef.current) {
       ctx.drawImage(stickersImgRef.current, 0, 0, offscreen.width, offscreen.height);
@@ -677,9 +773,33 @@ export default function LiveryEditor() {
       },
     });
     exportCanvasAsTga(renderOffscreen(), 'customskin.tga');
+    // Material-region map next to it. Fired a moment later so the browser
+    // treats it as a second download instead of dropping it.
+    const regionCounts = Object.fromEntries(REGIONS.map(r => [r.key, 0]));
+    for (const l of layers) if (l.region && l.region in regionCounts) regionCounts[l.region] += 1;
+    const defaultRegionImg = regionImgRef.current;
+    setTimeout(() => {
+      exportCanvasAsTga(renderRegionMap({
+        width: vehicle.canvasWidth,
+        height: vehicle.canvasHeight,
+        defaultImg: defaultRegionImg,
+        layers,
+      }), 'customskin_region.tga');
+      db.analytics.track({
+        eventName: 'region_map_downloaded',
+        properties: {
+          vehicle_id: vehicleId,
+          vehicle_name: vehicle.name,
+          layer_count: layers.length,
+          region_layer_count: Object.values(regionCounts).reduce((a, b) => a + b, 0),
+          has_default_region_map: !!defaultRegionImg,
+          ...Object.fromEntries(Object.entries(regionCounts).map(([k, n]) => [`region_${k}`, n])),
+        },
+      });
+    }, 400);
     // Only consume the "free export" if the user is NOT a subscriber AND not in their trial window.
     if (PAYWALL_ENABLED && !hasActiveSub && !isInFreeTrial()) markFreeExportUsed();
-  }, [renderOffscreen, vehicleId, vehicle.name, layers.length, resolvedBase, hasActiveSub, isInFreeTrial, markFreeExportUsed]);
+  }, [renderOffscreen, vehicleId, vehicle.name, vehicle.canvasWidth, vehicle.canvasHeight, layers, resolvedBase, hasActiveSub, isInFreeTrial, markFreeExportUsed]);
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-background">
@@ -752,6 +872,14 @@ export default function LiveryEditor() {
               onOpenGroupChange={setToolbarGroup}
             />
           </div>
+
+          <CarPartsPanel
+            url={vehicle.partsUrl}
+            layers={layers}
+            onAddParts={handleAddParts}
+            onSelect={setSelectedId}
+            onHoverPart={setHoverPart}
+          />
           <div data-tutorial="image-import">
             <ImageImport onImageLayer={handleImageLayer} />
           </div>
@@ -826,6 +954,28 @@ export default function LiveryEditor() {
               <Label htmlFor="guides-toggle" className="text-xs text-muted-foreground cursor-pointer">Guide Lines</Label>
             </div>
 
+            {/* Material-region map preview (customskin_region.tga) */}
+            <div
+              className="flex items-center gap-2"
+              title="Preview the material map: base paint, carbon, option 1, option 2 and stickers"
+            >
+              <Switch
+                id="region-toggle"
+                checked={regionPreview}
+                onCheckedChange={(v) => {
+                  setRegionPreview(v);
+                  if (v) {
+                    db.analytics.track({
+                      eventName: 'region_preview_opened',
+                      properties: { vehicle_id: vehicleId, vehicle_name: vehicle.name },
+                    });
+                  }
+                }}
+                className="data-[state=checked]:bg-primary scale-75"
+              />
+              <Label htmlFor="region-toggle" className="text-xs text-muted-foreground cursor-pointer">Region Map</Label>
+            </div>
+
             <ContestSidebarCard
               isContestCar={vehicleId === CONTEST_VEHICLE_ID}
               onContestCar={requestContestVehicle}
@@ -869,7 +1019,9 @@ export default function LiveryEditor() {
           uvVisible={uvVisible}
           stickersVisible={stickersVisible}
           guidesVisible={guidesVisible}
+          regionPreview={regionPreview ? regionPreviewCanvas : null}
           drawMode={areaDrawing}
+          hoverPart={hoverPart}
           onFinishDraw={handleFinishDraw}
           onCancelDraw={handleCancelDraw}
         />
@@ -899,6 +1051,7 @@ export default function LiveryEditor() {
               onUngroup={handleUngroup}
               onDeleteGroup={handleDeleteGroup}
               onRecolour={handleRecolour}
+              onSetRegion={handleSetRegion}
             />
             </div>
 
@@ -926,7 +1079,10 @@ export default function LiveryEditor() {
                 ) : (
                   <PropertiesPanel
                     layer={selectedLayer}
+                    maskParts={maskPartsFor(selectedLayer, layers)}
                     onChange={handleLayerChange}
+                    onSetRegion={handleSetRegion}
+                    onSetChrome={handleSetChrome}
                   />
                 )}
               </>

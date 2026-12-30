@@ -3,6 +3,8 @@ import { Eye, EyeOff, Trash2, ChevronUp, ChevronDown, ChevronRight, Copy, FlipHo
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import ColourSwapPopover from './ColourSwapPopover';
+import { RegionDot, RegionMenuItems, regionTitle } from './RegionPicker';
+import { regionByKey } from '@/lib/regionPalette';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -14,7 +16,7 @@ import {
 export default function LayerPanel({
   layers, selectedId, onSelect, onToggleVisible, onToggleLock, onRename, onDelete, onReorder, onDuplicate, onMirror,
   onCreateGroup, onAddToGroup, onRemoveFromGroup, onRenameGroup, onToggleGroupVisible, onToggleGroupLock, onUngroup, onDeleteGroup,
-  onRecolour,
+  onRecolour, onSetRegion,
 }) {
   const [editingId, setEditingId] = useState(null); // a layer id, or `group:<gid>`
   const [draft, setDraft] = useState('');
@@ -74,14 +76,38 @@ export default function LayerPanel({
         key={layer.id}
         onClick={() => onSelect(layer.id)}
         className={cn(
-          'flex items-center gap-1 px-2 py-1.5 rounded cursor-pointer group transition-colors text-xs',
+          'flex items-center gap-0.5 px-2 py-1.5 rounded cursor-pointer group transition-colors text-xs',
           indented && 'ml-3',
           selectedId === layer.id
             ? 'bg-primary/20 text-primary border border-primary/30'
             : 'bg-secondary/40 hover:bg-secondary text-foreground border border-transparent'
         )}
       >
-        <div className="w-3 h-3 rounded-sm flex-shrink-0 border border-border" style={{ background: layer.colour }} />
+        <div className="w-3 h-3 rounded-sm flex-shrink-0 border border-border" style={{ background: layer.chrome ? 'linear-gradient(135deg, #F4F6F8, #6B727A 55%, #DDE1E5)' : layer.colour }} />
+
+        {/* material region (customskin_region.tga) */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              type="button"
+              className={cn(
+                'h-5 w-4 flex-shrink-0 flex items-center justify-center rounded hover:bg-secondary',
+                !layer.region && 'opacity-60 hover:opacity-100'
+              )}
+              onClick={e => e.stopPropagation()}
+              title={regionTitle(layer.region)}
+              aria-label={regionTitle(layer.region)}
+            >
+              <RegionDot regionKey={layer.region} />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56" onClick={e => e.stopPropagation()}>
+            <RegionMenuItems
+              current={regionByKey(layer.region)?.key || null}
+              onPick={key => onSetRegion?.([layer.id], key)}
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
 
         {editingId === layer.id ? (
           <input
@@ -203,6 +229,9 @@ export default function LayerPanel({
     const isCollapsed = collapsed.has(gid);
     const anyVisible = members.some(m => m.visible);
     const allLocked = members.length > 0 && members.every(m => m.locked);
+    // Shared region of the folder: a key, null (all untagged) or undefined (mixed).
+    const memberRegions = new Set(members.map(m => regionByKey(m.region)?.key || null));
+    const groupRegion = memberRegions.size === 1 ? [...memberRegions][0] : undefined;
     return (
       <div key={`group:${gid}`} className="flex flex-col gap-1">
         <div className="flex items-center gap-1 px-2 py-1.5 rounded bg-secondary/70 border border-border text-xs">
@@ -238,6 +267,25 @@ export default function LayerPanel({
             </span>
           )}
 
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="ghost" size="icon" className="h-5 w-5"
+                title={`Set material region for every layer in “${name}”`}
+              >
+                {groupRegion === undefined
+                  ? <span className="w-2.5 h-2.5 rounded-full flex-shrink-0 border border-muted-foreground/60" style={{ background: 'conic-gradient(#000 0 25%, #f00 0 50%, #0f0 0 75%, #00f 0)' }} />
+                  : <RegionDot regionKey={groupRegion} />}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56">
+              <RegionMenuItems
+                heading="Set material region"
+                current={groupRegion}
+                onPick={key => onSetRegion?.(members.map(m => m.id), key)}
+              />
+            </DropdownMenuContent>
+          </DropdownMenu>
           <ColourSwapPopover layers={members} title={`“${name}”`} onChange={onRecolour} />
           <Button
             variant="ghost" size="icon" className="h-5 w-5"

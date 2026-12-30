@@ -301,4 +301,20 @@ export const TEMPLATES = [
     // block plus two swooshes. Excluded for the same reason as the Aston's "Black".
     exclude: ['Group 2'],
   },
+
+  // ---- IC -------------------------------------------------------------------
+  // The IC class's first car. Its "Number Plates(Don't Move)" group is flat - one
+  // Le Mans 24h / TotalEnergies plate set, no WEC/LM/ELMS subgroups - so there is no
+  // subtree to choose and no `series`. The full-canvas "carbon" layer is already
+  // dropped by SHADING_RE and "Levels 1" by SCAFFOLD_RE, so no `exclude` is needed.
+  // Its "Mask(Disable for export)" is a GROUP wrapping the masked plate, not the plate
+  // itself, so no authored outline is found; the wireframe reconstruction (65%) is
+  // correct as-is (0% stranded decals), so no `silhouette` override either.
+  {
+    id: 'chevrolet_camaro_zl1_ic',
+    name: 'Chevrolet Camaro ZL1',
+    class: 'IC',
+    psd: 'Template_IC_CamaroZL1_2023.psd',
+    asset: 'ChevroletCamaroZL1_2023',
+  },
 ];

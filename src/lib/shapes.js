@@ -1281,6 +1281,102 @@ export function createFreeformLayer(points) {
   };
 }
 
+// A car part is a freeform layer whose outline comes from the car model instead of
+// the user: `contours` holds closed loops of flat [x,y,x,y,…] coords, holes included,
+// and `points` is just its bounding box. It is fixed in place on the texture.
+export function createPartLayer(part) {
+  const pts = [];
+  for (const loop of part.contours) for (let i = 0; i < loop.length; i += 2) pts.push({ x: loop[i], y: loop[i + 1] });
+  const { x, y, width: w, height: h } = freeformBBox(pts);
+  return {
+    ...createFreeformLayer([{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }]),
+    label: part.name,
+    partId: part.id,
+    contours: part.contours,
+  };
+}
+
+function traceContours(ctx, contours) {
+  ctx.beginPath();
+  for (const loop of contours) {
+    ctx.moveTo(loop[0], loop[1]);
+    for (let i = 2; i < loop.length; i += 2) ctx.lineTo(loop[i], loop[i + 1]);
+    ctx.closePath();
+  }
+}
+
+function inContours(contours, x, y) {
+  let inside = false;
+  for (const l of contours) for (let i = 0, j = l.length - 2; i < l.length; j = i, i += 2) {
+    if ((l[i + 1] > y) !== (l[j + 1] > y) && x < ((l[j] - l[i]) * (y - l[i + 1])) / (l[j + 1] - l[i + 1]) + l[i]) inside = !inside;
+  }
+  return inside;
+}
+
+// ─── Masking to car parts ───────────────────────────────────────────────────
+// Artwork in a folder that holds car parts only shows on those parts.
+// `layer.maskTo` narrows that to one part (its partId) or turns it 'off'.
+
+/** The car parts that could mask this layer: those sharing its folder. */
+export function maskPartsFor(layer, layers) {
+  if (!layer?.groupId || layer.partId) return [];
+  return layers.filter(l => l.contours && l.groupId === layer.groupId);
+}
+
+function activeMask(layer, layers) {
+  if (layer.maskTo === 'off') return [];
+  const parts = maskPartsFor(layer, layers);
+  const one = parts.filter(p => p.partId === layer.maskTo);
+  return one.length ? one : parts; // chosen part gone: back to the whole folder
+}
+
+// Outer loops wound one way and holes the other, so several parts can share one
+// nonzero clip: neighbours overlap slightly, and even-odd would cut that out.
+const maskPaths = new WeakMap();
+function maskPath(contours) {
+  let path = maskPaths.get(contours);
+  if (path) return path;
+  path = new Path2D();
+  contours.forEach((l, n) => {
+    let area = 0;
+    for (let i = 0, j = l.length - 2; i < l.length; j = i, i += 2) area += l[j] * l[i + 1] - l[i] * l[j + 1];
+    const isHole = inContours(contours.filter((_, k) => k !== n), l[0], l[1]);
+    const reverse = (area > 0) === isHole;
+    for (let k = 0; k < l.length; k += 2) {
+      const i = reverse ? l.length - 2 - k : k;
+      if (k) path.lineTo(l[i], l[i + 1]); else path.moveTo(l[i], l[i + 1]);
+    }
+    path.closePath();
+  });
+  maskPaths.set(contours, path);
+  return path;
+}
+
+/** drawShape, kept inside the car parts of the layer's folder (if it has any). */
+export function drawMaskedShape(ctx, layer, layers) {
+  const parts = activeMask(layer, layers);
+  if (!parts.length) { drawShape(ctx, layer); return; }
+  const clip = new Path2D();
+  for (const p of parts) clip.addPath(maskPath(p.contours));
+  ctx.save();
+  ctx.clip(clip, 'nonzero');
+  drawShape(ctx, layer);
+  ctx.restore();
+}
+
+/** hitTest that ignores the masked-off, invisible part of a layer. */
+export function hitTestMasked(layer, layers, px, py) {
+  if (!hitTest(layer, px, py)) return false;
+  const parts = activeMask(layer, layers);
+  return !parts.length || parts.some(p => inContours(p.contours, px, py));
+}
+
+/** Trace a freeform layer's outline: a car part's fixed loops, or the drawn points. */
+export function traceFreeformLayer(ctx, layer) {
+  if (layer.contours) traceContours(ctx, layer.contours);
+  else traceFreeformPath(ctx, layer.points);
+}
+
 // The base tile size (canvas px) a freeform pattern is rendered at when
 // patternScale === 1. Feature sizes are a fraction of this, so a checkerboard is
 // ~64px squares at scale 1 regardless of how big the drawn area is.
@@ -1329,8 +1425,8 @@ function drawFreeform(ctx, layer) {
         const cy = bbox.y + bbox.height / 2;
 
         ctx.save();
-        traceFreeformPath(ctx, points);
-        ctx.clip();
+        traceFreeformLayer(ctx, layer);
+        ctx.clip('evenodd');
         ctx.globalAlpha = layer.opacity;
         // Pattern anchored to the transformed space, so it scales/rotates/pans.
         ctx.translate(cx + ox, cy + oy);
@@ -1351,11 +1447,65 @@ function drawFreeform(ctx, layer) {
   // Solid colour / gradient fill.
   ctx.save();
   ctx.globalAlpha = layer.opacity;
-  traceFreeformPath(ctx, points);
+  traceFreeformLayer(ctx, layer);
   ctx.fillStyle = fillStyleFor(ctx, layer, layer.colour || '#E63946',
     [bbox.x, bbox.y, bbox.x + bbox.width, bbox.y + bbox.height]);
-  ctx.fill();
+  ctx.fill('evenodd');
   ctx.restore();
+}
+
+// ─── Image colour overlay ───────────────────────────────────────────────────
+// Like Photoshop's "Colour Overlay" layer effect: every visible pixel of the
+// image takes `layer.colour`, keeping the image's own transparency, so a PNG
+// sticker can be recoloured. A #rrggbbaa colour's alpha acts as the overlay's
+// opacity over the original artwork. The tinted copy is cached per image
+// element and colour (latest only, so a picker drag doesn't pile up canvases).
+const overlayCache = new WeakMap();
+
+function parseOverlayColour(c) {
+  const s = typeof c === 'string' ? c.trim() : '';
+  if (/^#[0-9a-f]{3}$/i.test(s)) return { rgb: '#' + s.slice(1).split('').map(x => x + x).join(''), alpha: 1 };
+  if (/^#[0-9a-f]{6}$/i.test(s)) return { rgb: s, alpha: 1 };
+  if (/^#[0-9a-f]{8}$/i.test(s)) return { rgb: s.slice(0, 7), alpha: parseInt(s.slice(7, 9), 16) / 255 };
+  return { rgb: s || '#ffffff', alpha: 1 };
+}
+
+/** What to draw for an image layer: the original, or its colour-overlaid copy. */
+export function imageLayerSource(layer) {
+  const img = layer._imgElement;
+  if (!img || !layer.colourOverlay) return img;
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  if (!w || !h) return img;
+  const key = String(layer.colour);
+  const hit = overlayCache.get(img);
+  if (hit && hit.key === key) return hit.canvas;
+  const canvas = hit?.canvas || document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const c = canvas.getContext('2d');
+  c.clearRect(0, 0, w, h);
+  const { rgb, alpha } = parseOverlayColour(layer.colour);
+  // Tint: the colour, clipped to the image's alpha.
+  c.globalCompositeOperation = 'source-over';
+  c.drawImage(img, 0, 0, w, h);
+  c.globalCompositeOperation = 'source-in';
+  c.fillStyle = rgb;
+  c.fillRect(0, 0, w, h);
+  if (alpha < 1) {
+    // Partial overlay: original artwork underneath, tint on top at `alpha`.
+    const tint = document.createElement('canvas');
+    tint.width = w; tint.height = h;
+    tint.getContext('2d').drawImage(canvas, 0, 0);
+    c.globalCompositeOperation = 'source-over';
+    c.clearRect(0, 0, w, h);
+    c.drawImage(img, 0, 0, w, h);
+    c.globalCompositeOperation = 'source-atop';
+    c.globalAlpha = alpha;
+    c.drawImage(tint, 0, 0);
+    c.globalAlpha = 1;
+  }
+  c.globalCompositeOperation = 'source-over';
+  overlayCache.set(img, { key, canvas });
+  return canvas;
 }
 
 // ─── Main draw dispatcher ───────────────────────────────────────────────────
@@ -1374,7 +1524,7 @@ export function drawShape(ctx, layer) {
     if (hasDistort) {
       // Draw image into offscreen at natural size (top-left coords), warp onto distorted quad
       drawWarped(ctx, layer, (c, hw, hh, w, h) => {
-        c.drawImage(layer._imgElement, 0, 0, w, h);
+        c.drawImage(imageLayerSource(layer), 0, 0, w, h);
       }, false);
     } else {
       ctx.save();
@@ -1386,7 +1536,7 @@ export function drawShape(ctx, layer) {
       if (layer.flipX) ctx.scale(-1, 1);
       if (layer.flipY) ctx.scale(1, -1);
       if (layer.skewX) ctx.transform(1, 0, Math.tan((layer.skewX * Math.PI) / 180), 1, 0, 0);
-      ctx.drawImage(layer._imgElement, -layer.width / 2, -layer.height / 2, layer.width, layer.height);
+      ctx.drawImage(imageLayerSource(layer), -layer.width / 2, -layer.height / 2, layer.width, layer.height);
       ctx.restore();
     }
     return;
@@ -1637,6 +1787,7 @@ export function drawShape(ctx, layer) {
 }
 
 export function hitTest(layer, px, py) {
+  if (layer.contours) return inContours(layer.contours, px, py);
   if (layer.type === 'freeform') return pointInPolygon(layer.points, px, py);
   const cx = layer.x + layer.width / 2;
   const cy = layer.y + layer.height / 2;

@@ -2,9 +2,11 @@ const db = globalThis.__B44_DB__ || { auth:{ isAuthenticated: async()=>false, me
 
 import { useRef, useEffect, useState, useCallback } from 'react';
 import { Plus, Minus, ChevronUp, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
-import { drawShape, hitTest, getLayerCornerPoints, getLayerEdgePoints, storedHandleIndex, pointInPolygon, withFreeformBBox, DEFAULT_CORNERS, DEFAULT_EDGES } from '@/lib/shapes';
+import { drawMaskedShape, hitTest, hitTestMasked, getLayerCornerPoints, getLayerEdgePoints, storedHandleIndex, pointInPolygon, traceFreeformLayer, withFreeformBBox, DEFAULT_CORNERS, DEFAULT_EDGES } from '@/lib/shapes';
+import { chromePreviewLayer } from '@/lib/regions';
 import { loadGoogleFont } from '@/lib/googleFonts';
 import CanvasTips from './CanvasTips';
+import { REGIONS } from '@/lib/regionPalette';
 
 const UV_OPACITY = 0.5;
 const CORNER_HANDLE_RADIUS = 18;
@@ -42,7 +44,42 @@ const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 5;
 const PAN_STEP = 50;
 
-export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, layers, selectedId, onSelect, onLayerChange, onLayerCommit, uvVisible, stickersVisible, guidesVisible = false, drawMode = false, onFinishDraw, onCancelDraw }) {
+// Masked artwork is only clickable where it shows, except the selected layer: its
+// whole outline is on screen, so it can always be grabbed and brought back.
+const canHit = (layer, layers, selectedId, x, y) =>
+  (layer.id === selectedId ? hitTest(layer, x, y) : hitTestMasked(layer, layers, x, y));
+
+// Lights up a car part over the artwork while its name is pointed at in the list.
+// An SVG on top, so hovering never redraws the 4K canvas.
+function PartHighlight({ part, vehicle, style, pxScale }) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const l of part.contours) for (let i = 0; i < l.length; i += 2) {
+    x0 = Math.min(x0, l[i]); x1 = Math.max(x1, l[i]);
+    y0 = Math.min(y0, l[i + 1]); y1 = Math.max(y1, l[i + 1]);
+  }
+  const d = part.contours.map(l => `M${l.join(' ')}Z`).join('');
+  // Parts only a few pixels big on screen get a ring, or they'd be missed.
+  const small = Math.max(x1 - x0, y1 - y0) * pxScale < 40;
+  const r = Math.hypot(x1 - x0, y1 - y0) / 2 + 14 / pxScale;
+  const line = { fill: 'none', vectorEffect: 'non-scaling-stroke' };
+  return (
+    <svg
+      data-part-highlight={part.id}
+      aria-hidden="true"
+      viewBox={`0 0 ${vehicle.canvasWidth} ${vehicle.canvasHeight}`}
+      style={{ ...style, maxWidth: 'none', boxShadow: 'none', pointerEvents: 'none', overflow: 'visible' }}
+    >
+      <path d={d} fillRule="evenodd" fill="#FF2BD6" fillOpacity={0.55} />
+      <path d={d} {...line} stroke="#000" strokeWidth={4} />
+      <path d={d} {...line} stroke="#fff" strokeWidth={2} />
+      {small && [['#000', 5], ['#FF2BD6', 3]].map(([stroke, w]) => (
+        <circle key={w} cx={(x0 + x1) / 2} cy={(y0 + y1) / 2} r={r} {...line} stroke={stroke} strokeWidth={w} />
+      ))}
+    </svg>
+  );
+}
+
+export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, layers, selectedId, onSelect, onLayerChange, onLayerCommit, uvVisible, stickersVisible, guidesVisible = false, regionPreview = null, drawMode = false, onFinishDraw, onCancelDraw, hoverPart }) {
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const uvImageRef = useRef(null);
@@ -198,7 +235,14 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
     ctx.fillStyle = '#1a1a1a';
     ctx.fillRect(0, 0, W, H);
 
-    if (baseOpacity > 0) {
+    if (regionPreview) {
+      // Material-region preview: the (low-res) region map replaces the livery.
+      // Nearest-neighbour upscale keeps the region edges hard.
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(regionPreview, 0, 0, W, H);
+      ctx.restore();
+    } else if (baseOpacity > 0) {
       ctx.save();
       ctx.globalAlpha = baseOpacity;
 
@@ -226,21 +270,23 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
       ctx.restore();
     }
 
-    for (const layer of layers) {
-      if (!layer.visible) continue;
-      drawShape(ctx, layer);
+    if (!regionPreview) {
+      for (const layer of layers) {
+        if (!layer.visible) continue;
+        drawMaskedShape(ctx, chromePreviewLayer(layer), layers);
+      }
     }
 
     if (uvVisible && uvImageRef.current) {
       ctx.save();
       // Show UV at full opacity when base is transparent, blend down as base fills in
-      ctx.globalAlpha = UV_OPACITY + (1 - UV_OPACITY) * (1 - baseOpacity);
+      ctx.globalAlpha = regionPreview ? UV_OPACITY : UV_OPACITY + (1 - UV_OPACITY) * (1 - baseOpacity);
       ctx.drawImage(uvImageRef.current, 0, 0, W, H);
       ctx.restore();
     }
 
-    // Class stickers — always rendered on top
-    if (stickersVisible && stickersImageRef.current) {
+    // Class stickers — always rendered on top (not part of the region map)
+    if (!regionPreview && stickersVisible && stickersImageRef.current) {
       ctx.drawImage(stickersImageRef.current, 0, 0, W, H);
     }
 
@@ -251,10 +297,7 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
         const pts = layer.points || [];
         if (pts.length) {
           ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(pts[0].x, pts[0].y);
-          for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
-          ctx.closePath();
+          traceFreeformLayer(ctx, layer);
           ctx.setLineDash([14, 7]);
           ctx.strokeStyle = 'rgba(0,0,0,0.7)';
           ctx.lineWidth = 7;
@@ -263,7 +306,8 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
           ctx.lineWidth = 3;
           ctx.stroke();
           ctx.setLineDash([]);
-          if (!layer.locked) {
+          // Car parts are fixed to the bodywork, so they have no handles.
+          if (!layer.locked && !layer.contours) {
             for (const p of pts) {
               ctx.beginPath();
               ctx.arc(p.x, p.y, VERTEX_HANDLE_RADIUS + 3, 0, Math.PI * 2);
@@ -388,7 +432,7 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
       }
       ctx.restore();
     }
-  }, [layers, baseColour, baseOpacity, selectedId, uvVisible, uvLoaded, stickersVisible, stickersLoaded, maskLoaded, scale, fontTick, drawMode, draft, draftCursor]);
+  }, [layers, baseColour, baseOpacity, selectedId, uvVisible, uvLoaded, stickersVisible, stickersLoaded, maskLoaded, scale, fontTick, drawMode, draft, draftCursor, regionPreview]);
 
   // Zoom centred on a point (container-relative px coords)
   const applyZoom = useCallback((factor, originX, originY) => {
@@ -452,7 +496,7 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
     // Editing a selected freeform area — drag a vertex, or move the whole shape.
     if (selectedId) {
       const fl = layers.find(l => l.id === selectedId);
-      if (fl && fl.type === 'freeform' && !fl.locked) {
+      if (fl && fl.type === 'freeform' && !fl.locked && !fl.contours) {
         const pxScale = vehicle.canvasWidth / canvasRef.current.getBoundingClientRect().width;
         const vThreshold = VERTEX_HANDLE_RADIUS * pxScale * 2;
         const vi = hitTestPoint(fl.points || [], x, y, vThreshold);
@@ -507,7 +551,7 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
     for (let i = layers.length - 1; i >= 0; i--) {
       // Locked layers are click-through — you can't select or move them on the
       // canvas (unlock them from the Layers panel first).
-      if (layers[i].visible && !layers[i].locked && hitTest(layers[i], x, y)) {
+      if (layers[i].visible && !layers[i].locked && canHit(layers[i], layers, selectedId, x, y)) {
         hit = layers[i];
         break;
       }
@@ -515,6 +559,7 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
 
     if (hit) {
       onSelect(hit.id);
+      if (hit.contours) return; // a car part can be picked but not moved
       if (hit.type === 'freeform') {
         setDragging({ layerId: hit.id, mode: 'freeform', startX: x, startY: y, origPoints: (hit.points || []).map(p => ({ ...p })) });
       } else {
@@ -568,7 +613,9 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
       let onHandle = false;
       if (selectedId) {
         const layer = layers.find(l => l.id === selectedId);
-        if (layer && layer.type === 'freeform' && !layer.locked) {
+        if (layer?.contours) {
+          // no handles to hover
+        } else if (layer && layer.type === 'freeform' && !layer.locked) {
           const pxScale = vehicle.canvasWidth / canvasRef.current.getBoundingClientRect().width;
           const vThreshold = VERTEX_HANDLE_RADIUS * pxScale * 2;
           if (hitTestPoint(layer.points || [], x, y, vThreshold) !== -1) onHandle = true;
@@ -585,7 +632,7 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
       }
       if (!onHandle) {
         for (let i = layers.length - 1; i >= 0; i--) {
-          if (layers[i].visible && !layers[i].locked && hitTest(layers[i], x, y)) {
+          if (layers[i].visible && !layers[i].locked && canHit(layers[i], layers, selectedId, x, y)) {
             next = 'grab';
             break;
           }
@@ -750,6 +797,7 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
         ref={canvasRef}
         style={canvasStyle}
       />
+      {hoverPart && <PartHighlight part={hoverPart} vehicle={vehicle} style={canvasStyle} pxScale={scale * zoom} />}
 
       {/* Area-draw instructions + finish/cancel controls */}
       {drawMode && (
@@ -825,6 +873,21 @@ export default function LiveryCanvas({ vehicle, baseColour, baseOpacity = 1, lay
             }} />
           </div>
         </>
+      )}
+
+      {/* Region-map legend */}
+      {regionPreview && (
+        <div className="absolute bottom-3 left-3 z-20 px-2.5 py-2 rounded-lg bg-card/95 border border-border shadow-lg select-none pointer-events-none">
+          <p className="text-[10px] font-rajdhani font-bold uppercase tracking-widest text-accent mb-1">Region Map</p>
+          <ul className="flex flex-col gap-0.5">
+            {REGIONS.map(r => (
+              <li key={r.key} className="flex items-center gap-1.5 text-[11px] text-foreground" title={r.hint}>
+                <span className="w-3 h-3 rounded-sm border border-border flex-shrink-0" style={{ background: r.hex }} />
+                {r.label}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {/* Sponsor Logo */}

@@ -26,7 +26,11 @@ function withRgb(orig, rgb6) {
 const isPatternType = (t) => typeof t === 'string' && (t.startsWith('pat_') || t.startsWith('tex_'));
 
 function layerSlots(layer) {
-  if (!layer || layer.type === 'image' || layer.locked) return [];
+  if (!layer || layer.locked) return [];
+  if (layer.type === 'image') {
+    // Only a colour-overlaid image has a colour of its own.
+    return layer.colourOverlay && normaliseRgb(layer.colour) ? [{ key: 'colour', value: layer.colour }] : [];
+  }
   const slots = [];
   const patterned = isPatternType(layer.type) || (layer.type === 'freeform' && layer.fillType === 'pattern' && layer.patternType);
   const g = layer.gradient;
@@ -62,7 +66,7 @@ export function collectColours(layers) {
 }
 
 export function countLockedColourLayers(layers) {
-  return layers.filter(l => l.locked && l.type !== 'image').length;
+  return layers.filter(l => l.locked && (l.type !== 'image' || l.colourOverlay)).length;
 }
 
 // Set every slot in `slots` to `rgb6` (keeping each slot's alpha). Layers not
