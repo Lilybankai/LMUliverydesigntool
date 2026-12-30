@@ -2,6 +2,15 @@
 
 All notable changes to the LMU Livery Design Tool.
 
+## Unreleased
+
+### Fixed
+
+- **Race numbers no longer overlap on the nose of three hypercars.** The Ferrari 499P (50),
+  Porsche 963 (6) and Peugeot 9X8 (94) templates had a real entry's number baked into the
+  sticker sheet, so the game drew the driver's own number over it. The plates are now blank
+  like every other car's. Existing designs pick this up on their next export.
+
 ## Released — 30 December 2026
 
 ### Added
