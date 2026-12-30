@@ -466,5 +466,5 @@ export const BASE_COLOURS = [
   { label: 'ELMS Orange', value: '#FF5F00' },
   { label: 'ELMS Navy', value: '#0A0032' },
   { label: 'ELMS LMP2 Blue', value: '#325F95' },
-  { label: 'Customâ€¦', value: 'custom' },
+  { label: 'Custom…', value: 'custom' },
 ];

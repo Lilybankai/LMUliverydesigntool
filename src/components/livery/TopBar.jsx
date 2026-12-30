@@ -67,13 +67,15 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
   };
 
   return (
-    <header className="flex items-center gap-3 px-4 h-14 bg-card border-b border-border flex-shrink-0">
+    // Slims down in steps so Export fits down to 1024px: button labels go below 1840px,
+    // field labels below 1600px, the logo text and wide selects below 1440px, "4K TGA" below 1200px.
+    <header className="flex items-center gap-2 min-[1200px]:gap-3 px-4 h-14 bg-card border-b border-border flex-shrink-0">
       {/* Logo */}
-      <div data-tutorial="logo" className="flex items-center gap-2.5 mr-2">
+      <div data-tutorial="logo" className="flex flex-shrink-0 items-center gap-2.5 mr-2">
         <div className="brand-gradient-bg clip-chamfer flex items-center justify-center w-8 h-8 shadow-[0_0_16px_-4px_hsl(var(--brand-purple)/0.8)]">
           <Layers className="w-4.5 h-4.5 text-white" />
         </div>
-        <div className="flex flex-col">
+        <div className="hidden min-[1440px]:flex flex-col whitespace-nowrap">
           <span className="font-geom text-lg tracking-wide uppercase leading-none">
             <span className="text-foreground">LMU </span>
             <span className="brand-gradient-text">Livery Studio</span>
@@ -82,13 +84,13 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
         </div>
       </div>
 
-      <div className="w-px h-6 bg-border mx-1" />
+      <div className="hidden min-[1200px]:block w-px h-6 bg-border mx-1" />
 
       {/* Class filter */}
       <div data-tutorial="vehicle-class" className="flex items-center gap-2">
-        <span className="text-xs text-muted-foreground whitespace-nowrap">Class</span>
+        <span className="hidden min-[1600px]:inline text-xs text-muted-foreground whitespace-nowrap">Class</span>
         <Select value={classFilter} onValueChange={handleClassChange}>
-          <SelectTrigger className="h-8 text-xs w-32 bg-secondary border-border">
+          <SelectTrigger className="h-8 text-xs w-28 min-[1440px]:w-32 bg-secondary border-border">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -102,9 +104,9 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
 
       {/* Vehicle selector */}
       <div data-tutorial="vehicle" className="flex items-center gap-2">
-        <span className="text-xs text-muted-foreground whitespace-nowrap">Vehicle</span>
+        <span className="hidden min-[1600px]:inline text-xs text-muted-foreground whitespace-nowrap">Vehicle</span>
         <Select value={vehicleId} onValueChange={onVehicleChange}>
-          <SelectTrigger className="h-8 text-xs w-56 bg-secondary border-border">
+          <SelectTrigger className="h-8 text-xs w-48 min-[1440px]:w-56 bg-secondary border-border">
             {/* Rendered explicitly rather than via <SelectValue/>: the current car can
                 sit outside the active class filter, which would leave the trigger blank. */}
             <SelectValue>
@@ -133,13 +135,13 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
         </Select>
       </div>
 
-      <div className="w-px h-6 bg-border mx-1" />
+      <div className="hidden min-[1200px]:block w-px h-6 bg-border mx-1" />
 
       {/* Base colour */}
       <div data-tutorial="base-colour" className="flex items-center gap-2">
-        <span className="text-xs text-muted-foreground whitespace-nowrap">Base Colour</span>
+        <span className="hidden min-[1600px]:inline text-xs text-muted-foreground whitespace-nowrap">Base Colour</span>
         <Select value={baseColour} onValueChange={onBaseColourChange}>
-          <SelectTrigger className="h-8 text-xs w-44 bg-secondary border-border">
+          <SelectTrigger className="h-8 text-xs w-36 min-[1440px]:w-44 bg-secondary border-border">
             <SelectValue>
               <div className="flex items-center gap-2">
                 <div
@@ -208,9 +210,11 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
           variant="outline"
           size="sm"
           className="h-8 gap-2 text-xs"
+          title="Designs"
+          aria-label="Designs"
         >
           <Save className="w-4 h-4" />
-          Designs
+          <span className="hidden min-[1840px]:inline">Designs</span>
           <ChevronDown className={`w-3 h-3 transition-transform ${designsOpen ? 'rotate-180' : ''}`} />
         </Button>
 
@@ -268,9 +272,11 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
           onClick={() => setInstallOpen(!installOpen)}
           variant="outline"
           size="sm"
-          className="h-8 gap-2 text-xs">
+          className="h-8 gap-2 text-xs"
+          title="How to Install"
+          aria-label="How to Install">
           <FolderOpen className="w-4 h-4" />
-          How to Install
+          <span className="hidden min-[1840px]:inline">How to Install</span>
           <ChevronDown className={`w-3 h-3 transition-transform ${installOpen ? 'rotate-180' : ''}`} />
         </Button>
         
@@ -319,10 +325,11 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
         variant="outline"
         size="sm"
         className="h-8 gap-2 text-xs"
-        title="Suggest a feature or report a bug"
+        title="Feedback: suggest a feature or report a bug"
+        aria-label="Feedback"
       >
         <Lightbulb className="w-4 h-4 text-primary" />
-        Feedback
+        <span className="hidden min-[1840px]:inline">Feedback</span>
       </Button>
 
       {/* Export */}
@@ -331,10 +338,10 @@ export default function TopBar({ vehicleId, onVehicleChange, baseColour, onBaseC
         onClick={onExport}
         variant="gradient"
         size="sm"
-        className="h-8 gap-2 font-rajdhani font-semibold tracking-wide uppercase">
+        className="h-8 flex-shrink-0 gap-2 font-rajdhani font-semibold tracking-wide uppercase">
 
         <Download className="w-4 h-4" />
-        Export 4K TGA
+        <span>Export<span className="hidden min-[1200px]:inline"> 4K TGA</span></span>
       </Button>
     </header>);
 

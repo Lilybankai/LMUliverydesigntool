@@ -2,7 +2,7 @@
 
 All notable changes to the LMU Livery Design Tool.
 
-## Planned release — 1 January 2027
+## Released — 30 December 2026
 
 ### Added
 
@@ -49,6 +49,11 @@ All notable changes to the LMU Livery Design Tool.
 - **What's new pop-up.** Returning users see the latest release notes once, after any other
   dialog has closed. The **What's new** link in the left sidebar reopens them. The text lives in
   `src/lib/releases.js`; a new `id` there shows the pop-up again.
+
+### Fixed
+
+- **The Export button is no longer cut off on screens under about 1700px wide.** The top bar now
+  drops its button and field labels in steps as the window narrows, and the logo no longer wraps.
 
 ## Unreleased — 19 November 2026
 
