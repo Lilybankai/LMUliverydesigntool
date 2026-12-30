@@ -224,9 +224,63 @@ async function adessMaskHoles() {
   return { outputs: [{ file, img: mask, touched: [[x0, y0, x1 + 1, y1 + 1]], note: `filled ${n} mask px under the ELMS panels` }] };
 }
 
+// ---------------------------------------------------------------------------------
+// Baked-in race numbers - three PSDs ship a real entry's number on the nose plate
+// (499P: 50, 963: 6, 9X8: 94). LMU draws the driver's own number there, so the two
+// overlap in game. The number is replaced by its plate's own red, which is how every
+// other car's plate looks. The Peugeot has no red panel under its number, so there the
+// digits are simply cleared. `rect` covers the digits only, never the WEC strip.
+//
+// The guide is repaired with the same mesh factor as the 499P tag above. The 9X8's
+// white digits never showed on its white guide, so that one needs nothing.
+// ---------------------------------------------------------------------------------
+const RACE_NUMBERS = [
+  { asset: 'Ferrari499P_2025', number: '50', rect: [692, 2883, 856, 3096], fill: [234, 47, 43] },
+  { asset: 'Porsche963_2025', number: '6', rect: [2969, 1600, 3112, 1750], fill: [223, 31, 29] },
+  { asset: 'Peugeot9X8_2026', number: '94', rect: [255, 2815, 415, 3075], fill: null },
+];
+
+const raceNumberRepairs = RACE_NUMBERS.map(({ asset, number, rect, fill }) => async () => {
+  const file = `TOP_${asset}.webp`;
+  const img = await load(file);
+  const { d, W } = img;
+  const [x0, y0, x1, y1] = rect;
+  const clean = (x, y, tol = 0) => {
+    const i = (y * W + x) * 4;
+    return fill ? d[i + 3] === 255 && fill.every((v, c) => Math.abs(d[i + c] - v) <= tol) : d[i + 3] === 0;
+  };
+  let dirty = 0;
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) if (!clean(x, y)) dirty++;
+  if (!dirty) return { file, skipped: 'already clean' };
+  // The rectangle's edge must already be plain plate, or it is cutting through artwork.
+  // The 963's red carries faint specks a few levels off, hence the tolerance.
+  const EDGE = 12;
+  for (let x = x0; x < x1; x++) if (!clean(x, y0, EDGE) || !clean(x, y1 - 1, EDGE)) throw new Error(`${file}: number bounds moved`);
+  for (let y = y0; y < y1; y++) if (!clean(x0, y, EDGE) || !clean(x1 - 1, y, EDGE)) throw new Error(`${file}: number bounds moved`);
+
+  const note = `removed race number ${number}`;
+  const outputs = [{ file, img, touched: [rect], note }];
+  const guideFile = `${asset}_UV.webp`;
+  const guide = fill && await load(guideFile);
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * W + x) * 4;
+      if (guide && !clean(x, y)) {
+        const old = [0, 1, 2].map((c) => Math.round(d[i + c] * d[i + 3] / 255 + 255 - d[i + 3]));
+        const c = old.indexOf(Math.max(...old));
+        const mesh = Math.min(1, guide.d[i + c] / old[c]);
+        for (let k = 0; k < 3; k++) guide.d[i + k] = Math.round(fill[k] * mesh);
+      }
+      if (fill) d.set([...fill, 255], i); else d.fill(0, i, i + 4);
+    }
+  }
+  if (guide) outputs.push({ file: guideFile, img: guide, touched: [rect], note: `${note} from UV guide` });
+  return { outputs };
+});
+
 const inside = (x, y, rects) => rects.some(([x0, y0, x1, y1]) => x >= x0 && x < x1 && y >= y0 && y < y1);
 
-for (const repair of [ferrari499pNoseTag, adessPlates, adessMaskHoles]) {
+for (const repair of [ferrari499pNoseTag, adessPlates, adessMaskHoles, ...raceNumberRepairs]) {
   const res = await repair();
   if (res.skipped) { console.log(`skip ${res.file}: ${res.skipped}`); continue; }
   for (const r of res.outputs) {
