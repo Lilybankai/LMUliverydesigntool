@@ -212,9 +212,10 @@ export function TutorialButton({ onStart }) {
       size="sm"
       className="h-8 gap-2 text-xs"
       title="Replay tutorial"
+      aria-label="Tutorial"
     >
       <GraduationCap className="w-4 h-4" />
-      Tutorial
+      <span className="hidden min-[1840px]:inline">Tutorial</span>
     </Button>
   );
 }

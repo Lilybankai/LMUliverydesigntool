@@ -2,7 +2,7 @@
 // and give it a new `id`: everyone who has been here before then sees it once.
 export const LATEST_RELEASE = {
   id: '2027-01-01',
-  date: '1 January 2027',
+  date: '30 December 2026',
   title: 'Camaro ZL1, Car Parts and Chrome',
   // `icon` is a key of ICONS in WhatsNewDialog.jsx.
   items: [
