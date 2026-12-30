@@ -29,6 +29,8 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+import WhatsNewDialog from '@/components/livery/WhatsNewDialog';
+import { hasSeenRelease, markReleaseSeen } from '@/lib/releases';
 import InteractiveTutorial from '@/components/livery/InteractiveTutorial';
 import MobileWarningDialog from '@/components/livery/MobileWarningDialog';
 import SaveDesignDialog from '@/components/livery/SaveDesignDialog';
@@ -45,7 +47,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Slider } from '@/components/ui/slider';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { RotateCcw, Lock } from 'lucide-react';
+import { RotateCcw, Lock, Megaphone } from 'lucide-react';
 
 // Paywall is disabled for now (login is required up front, downloads are free).
 // Flip to true to re-enable the free-export limit + subscription gate.
@@ -151,6 +153,22 @@ export default function LiveryEditor() {
     try { if (!localStorage.getItem('lmu_tutorial_seen')) return; } catch { return; }
     const t = setTimeout(() => setContestOpen(true), 900);
     return () => clearTimeout(t);
+  }, []);
+  const [whatsNewOpen, setWhatsNewOpen] = useState(false);
+
+  // Announce the latest release once to returning users. A first-time visitor gets
+  // the tutorial instead: nothing is "new" to them. Other dialogs (contest, mobile
+  // warning, replies) go first, so wait until none is on screen.
+  useEffect(() => {
+    if (hasSeenRelease()) return;
+    try { if (!localStorage.getItem('lmu_tutorial_seen')) { markReleaseSeen(); return; } } catch { return; }
+    const t = setInterval(() => {
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
+      clearInterval(t);
+      // It may have been opened and read from the sidebar while waiting.
+      if (!hasSeenRelease()) setWhatsNewOpen(true);
+    }, 1200);
+    return () => clearInterval(t);
   }, []);
   const [hasActiveSub, setHasActiveSub] = useState(false);
 
@@ -976,6 +994,15 @@ export default function LiveryEditor() {
               <Label htmlFor="region-toggle" className="text-xs text-muted-foreground cursor-pointer">Region Map</Label>
             </div>
 
+            <button
+              type="button"
+              onClick={() => setWhatsNewOpen(true)}
+              className="flex items-center gap-2 py-1 text-xs text-muted-foreground transition-colors hover:text-accent"
+            >
+              <Megaphone className="w-3.5 h-3.5 text-primary" />
+              What&apos;s new
+            </button>
+
             <ContestSidebarCard
               isContestCar={vehicleId === CONTEST_VEHICLE_ID}
               onContestCar={requestContestVehicle}
@@ -1104,6 +1131,7 @@ export default function LiveryEditor() {
       <ExportAdDialog open={adOpen} onOpenChange={setAdOpen} onDownload={handleDownload} />
       <PaywallDialog open={paywallOpen} onOpenChange={setPaywallOpen} />
       <SuggestionDialog open={suggestOpen} onOpenChange={setSuggestOpen} />
+      <WhatsNewDialog open={whatsNewOpen} onOpenChange={setWhatsNewOpen} />
       <ContestAnnounceDialog open={contestOpen} onOpenChange={setContestOpen} onContestCar={requestContestVehicle} />
       <AlertDialog open={contestSwitchPlacement !== null} onOpenChange={(v) => { if (!v) setContestSwitchPlacement(null); }}>
         <AlertDialogContent>

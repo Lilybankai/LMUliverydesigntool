@@ -46,6 +46,9 @@ All notable changes to the LMU Livery Design Tool.
 - **Artwork masks to the car part.** A shape, sticker or image put in a folder with car
   parts is confined to those parts. **Mask to** in the Properties panel picks every part in
   the folder, one part, or no mask. The mask also applies to the exported region map.
+- **What's new pop-up.** Returning users see the latest release notes once, after any other
+  dialog has closed. The **What's new** link in the left sidebar reopens them. The text lives in
+  `src/lib/releases.js`; a new `id` there shows the pop-up again.
 
 ## Unreleased — 19 November 2026
 
